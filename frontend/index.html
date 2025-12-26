@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cardiomegaly Detection System</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #eef2f6;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+}
+
+.card {
+    background: white;
+    padding: 25px;
+    width: 480px;
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.15);
+}
+
+h2 {
+    text-align: center;
+    margin-bottom: 15px;
+}
+
+input, select, button {
+    width: 100%;
+    padding: 8px;
+    margin-top: 10px;
+}
+
+button {
+    background: #007bff;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+button:hover {
+    background: #0056b3;
+}
+
+.preview img {
+    width: 100%;
+    border-radius: 6px;
+    margin-top: 10px;
+}
+
+.spinner {
+    display: none;
+    text-align: center;
+    margin-top: 15px;
+    font-weight: bold;
+}
+
+.result {
+    display: none;
+    margin-top: 15px;
+    padding: 15px;
+    border-radius: 6px;
+}
+
+.normal {
+    background: #d4edda;
+    color: #155724;
+}
+
+.disease {
+    background: #f8d7da;
+    color: #721c24;
+}
+
+.progress-bar {
+    background: #e0e0e0;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 10px;
+}
+
+.progress {
+    height: 10px;
+    width: 0%;
+}
+
+canvas {
+    margin-top: 15px;
+}
+
+.footer {
+    font-size: 12px;
+    margin-top: 15px;
+    text-align: center;
+    color: #555;
+}
+</style>
+</head>
+
+<body>
+
+<div class="card">
+<h2>🫀 Cardiomegaly Detection</h2>
+
+<label>Upload Chest X-ray</label>
+<input type="file" id="imageInput" accept="image/*" onchange="previewImage()">
+
+<div class="preview" id="preview"></div>
+
+<button onclick="predict()">Analyze X-ray</button>
+
+<div class="spinner" id="spinner">🔍 Analyzing X-ray image...</div>
+
+<div class="result" id="result"></div>
+
+<canvas id="confidenceChart" width="400" height="200"></canvas>
+
+<button onclick="downloadReport()" style="display:none" id="downloadBtn">
+⬇ Download Result
+</button>
+
+<div class="footer">
+⚠️ Educational purpose only. Not for clinical diagnosis.
+</div>
+</div>
+
+<script>
+let latestResult = null;
+let chart = null;
+
+function previewImage() {
+    const input = document.getElementById("imageInput");
+    const preview = document.getElementById("preview");
+    preview.innerHTML = "";
+
+    if (input.files.length > 0) {
+        const img = document.createElement("img");
+        img.src = URL.createObjectURL(input.files[0]);
+        preview.appendChild(img);
+    }
+}
+
+async function predict() {
+    const image = document.getElementById("imageInput").files[0];
+    if (!image) {
+        alert("Please upload a chest X-ray image");
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", image);
+
+    document.getElementById("spinner").style.display = "block";
+    document.getElementById("result").style.display = "none";
+    document.getElementById("downloadBtn").style.display = "none";
+
+    const response = await fetch("http://localhost:8000/predict", {
+        method: "POST",
+        body: formData
+    });
+
+    const data = await response.json();
+    latestResult = data;
+
+    const confidence = (data.probability * 100).toFixed(1);
+    const resultDiv = document.getElementById("result");
+
+    document.getElementById("spinner").style.display = "none";
+    resultDiv.style.display = "block";
+
+    if (data.prediction.includes("Cardiomegaly")) {
+        resultDiv.className = "result disease";
+        resultDiv.innerHTML = `
+            <strong>Result:</strong> ${data.prediction}<br>
+            <strong>Confidence:</strong> ${confidence}%
+            <ul>${data.possible_causes.map(c => `<li>${c}</li>`).join("")}</ul>
+        `;
+    } else {
+        resultDiv.className = "result normal";
+        resultDiv.innerHTML = `
+            <strong>Result:</strong> ${data.prediction}<br>
+            <strong>Confidence:</strong> ${confidence}%
+        `;
+    }
+
+    drawChart(confidence);
+    document.getElementById("downloadBtn").style.display = "block";
+}
+
+function drawChart(confidence) {
+    const ctx = document.getElementById("confidenceChart").getContext("2d");
+
+    if (chart) chart.destroy();
+
+    chart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: ['Confidence'],
+            datasets: [{
+                label: 'Prediction Confidence (%)',
+                data: [confidence],
+                backgroundColor: confidence > 50 ? 'red' : 'green'
+            }]
+        },
+        options: {
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    max: 100
+                }
+            }
+        }
+    });
+}
+
+function downloadReport() {
+    let text = `
+Cardiomegaly Detection Report
+----------------------------
+Result: ${latestResult.prediction}
+Confidence: ${(latestResult.probability * 100).toFixed(1)}%
+Model Accuracy: ${latestResult.model_accuracy}
+
+Note: This is a screening result only.
+`;
+
+    if (latestResult.possible_causes.length > 0) {
+        text += "\nPossible Causes:\n";
+        latestResult.possible_causes.forEach(c => {
+            text += "- " + c + "\n";
+        });
+    }
+
+    const blob = new Blob([text], { type: "text/plain" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "cardiomegaly_result.txt";
+    link.click();
+}
+</script>
+
+</body>
+</html>
